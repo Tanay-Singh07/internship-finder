@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { getGmailStatus, startGmailConnect, disconnectGmail } from "@/lib/gmail.functions";
+import { getIngestionStatus, runIngestionNow } from "@/lib/ingestion.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -77,6 +78,39 @@ function SettingsPage() {
 
   const connected = data?.connected ?? false;
 
+  const ingestionStatus = useServerFn(getIngestionStatus);
+  const pollNow = useServerFn(runIngestionNow);
+
+  const { data: ingestion = [] } = useQuery({
+    queryKey: ["ingestion-status"],
+    queryFn: () => ingestionStatus(),
+    enabled: connected,
+  });
+
+  const pollMutation = useMutation({
+    mutationFn: () => pollNow(),
+    onSuccess: async (result) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["ingestion-status"] }),
+        qc.invalidateQueries({ queryKey: ["listings"] }),
+      ]);
+
+      if (!result.connected) {
+        toast.error("Gmail is not connected.");
+        return;
+      }
+      toast.success(
+        `Scanned ${result.messagesSeen} email(s): ${result.listingsInserted} new, ` +
+          `${result.listingsAlreadyTracked} already tracked.`,
+      );
+      if (result.errors.length > 0) {
+        toast.warning(`${result.errors.length} listing(s) could not be processed.`);
+      }
+    },
+    onError: (error: unknown) =>
+      toast.error(error instanceof Error ? error.message : "Poll failed"),
+  });
+
   return (
     <main className="mx-auto max-w-3xl px-6 py-10">
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
@@ -132,6 +166,48 @@ function SettingsPage() {
           </div>
         </div>
       </section>
+
+      {connected ? (
+        <section className="mt-6 rounded-xl border border-border bg-card p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="font-medium">Ingestion</h2>
+              <p className="mt-2 max-w-prose text-sm text-muted-foreground">
+                Runs automatically every 30 minutes. Only Internshala alerts are
+                ingested today — the other platforms send no usable job alerts.
+              </p>
+              {ingestion.length === 0 ? (
+                <p className="mt-3 text-xs text-muted-foreground">Not run yet.</p>
+              ) : (
+                <ul className="mt-3 space-y-1">
+                  {ingestion.map((row) => (
+                    <li key={row.platform} className="font-mono text-xs text-muted-foreground">
+                      {row.platform}: {row.listingsIngested} ingested
+                      {row.lastRunAt
+                        ? ` · last run ${new Date(row.lastRunAt).toLocaleString()}`
+                        : ""}
+                      {row.lastRunStatus && row.lastRunStatus !== "ok"
+                        ? ` · ${row.lastRunStatus}`
+                        : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => pollMutation.mutate()}
+                disabled={pollMutation.isPending}
+              >
+                {pollMutation.isPending ? "Polling..." : "Poll now"}
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }

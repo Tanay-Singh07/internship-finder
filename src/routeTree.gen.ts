@@ -16,6 +16,7 @@ import { Route as AuthenticatedDashboardRouteImport } from './routes/_authentica
 import { Route as AuthenticatedNewRouteImport } from './routes/_authenticated/new'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as ApiGmailCallbackRouteImport } from './routes/api/gmail/callback'
+import { Route as ApiIngestPollRouteImport } from './routes/api/ingest/poll'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -51,6 +52,11 @@ const ApiGmailCallbackRoute = ApiGmailCallbackRouteImport.update({
   path: '/api/gmail/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiIngestPollRoute = ApiIngestPollRouteImport.update({
+  id: '/api/ingest/poll',
+  path: '/api/ingest/poll',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -59,6 +65,7 @@ export interface FileRoutesByFullPath {
   '/new': typeof AuthenticatedNewRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
+  '/api/ingest/poll': typeof ApiIngestPollRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -67,6 +74,7 @@ export interface FileRoutesByTo {
   '/new': typeof AuthenticatedNewRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
+  '/api/ingest/poll': typeof ApiIngestPollRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -77,14 +85,27 @@ export interface FileRoutesById {
   '/_authenticated/new': typeof AuthenticatedNewRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
+  '/api/ingest/poll': typeof ApiIngestPollRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/auth' | '/dashboard' | '/new' | '/settings' | '/api/gmail/callback'
+    | '/'
+    | '/auth'
+    | '/dashboard'
+    | '/new'
+    | '/settings'
+    | '/api/gmail/callback'
+    | '/api/ingest/poll'
   fileRoutesByTo: FileRoutesByTo
   to:
-    '/' | '/auth' | '/dashboard' | '/new' | '/settings' | '/api/gmail/callback'
+    | '/'
+    | '/auth'
+    | '/dashboard'
+    | '/new'
+    | '/settings'
+    | '/api/gmail/callback'
+    | '/api/ingest/poll'
   id:
     | '__root__'
     | '/'
@@ -94,6 +115,7 @@ export interface FileRouteTypes {
     | '/_authenticated/new'
     | '/_authenticated/settings'
     | '/api/gmail/callback'
+    | '/api/ingest/poll'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -101,6 +123,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ApiGmailCallbackRoute: typeof ApiGmailCallbackRoute
+  ApiIngestPollRoute: typeof ApiIngestPollRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -154,6 +177,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGmailCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ingest/poll': {
+      id: '/api/ingest/poll'
+      path: '/api/ingest/poll'
+      fullPath: '/api/ingest/poll'
+      preLoaderRoute: typeof ApiIngestPollRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -177,6 +207,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ApiGmailCallbackRoute: ApiGmailCallbackRoute,
+  ApiIngestPollRoute: ApiIngestPollRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -24,6 +24,7 @@ export type Database = {
           match_rationale: string | null
           match_score: number | null
           received_at: string
+          score_prompt_version: string | null
           source_platform: string
           status: Database["public"]["Enums"]["listing_status"]
           stipend_text: string | null
@@ -40,6 +41,7 @@ export type Database = {
           match_rationale?: string | null
           match_score?: number | null
           received_at?: string
+          score_prompt_version?: string | null
           source_platform?: string
           status?: Database["public"]["Enums"]["listing_status"]
           stipend_text?: string | null
@@ -56,10 +58,50 @@ export type Database = {
           match_rationale?: string | null
           match_score?: number | null
           received_at?: string
+          score_prompt_version?: string | null
           source_platform?: string
           status?: Database["public"]["Enums"]["listing_status"]
           stipend_text?: string | null
           title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      ingestion_state: {
+        Row: {
+          last_internal_date: number
+          last_message_id: string | null
+          last_run_at: string | null
+          last_run_error: string | null
+          last_run_status: string | null
+          listings_ingested: number
+          messages_seen: number
+          platform: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          last_internal_date?: number
+          last_message_id?: string | null
+          last_run_at?: string | null
+          last_run_error?: string | null
+          last_run_status?: string | null
+          listings_ingested?: number
+          messages_seen?: number
+          platform: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          last_internal_date?: number
+          last_message_id?: string | null
+          last_run_at?: string | null
+          last_run_error?: string | null
+          last_run_status?: string | null
+          listings_ingested?: number
+          messages_seen?: number
+          platform?: string
           updated_at?: string
           user_id?: string
         }
