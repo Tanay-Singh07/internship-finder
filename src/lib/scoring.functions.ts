@@ -1,8 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
-import { generateText, NoObjectGeneratedError, Output } from "ai";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { createLovableAiGateway } from "./ai-gateway.server";
+import type { Tables } from "@/integrations/supabase/types";
 
 const ScoreInput = z.object({
   title: z.string().min(1).max(300).optional(),
@@ -11,99 +10,82 @@ const ScoreInput = z.object({
   apply_url: z.string().max(2000).optional(),
 });
 
-const ScoreOutput = z.object({
-  score: z.number(),
-  rationale: z.string(),
-  title_guess: z.string(),
-  company_guess: z.string(),
-});
-
-const SCORING_PROMPT = `You score internship listings for Tanay against a FIXED profile. Do NOT invent skills he doesn't have.
-
-Tanay's profile (fixed):
-- Core stack: FastAPI, Pydantic, Spring Boot, Java 17+, Next.js/React, LLM API integration via OpenAI-compatible clients
-- Secondary: Python, JavaScript, DSA fundamentals, Git
-- NOT claimable: ML/data science beyond Andrew Ng Course 1 (Supervised ML: Regression and Classification). Do NOT inflate scores for generic "AI/ML" keyword overlap — a role requiring real ML depth is a WEAK match.
-- Experience level: fresher / pre-final-year intern, no professional experience
-- Domain fit: backend/systems engineering, LLM API integration, full-stack. NOT data analyst/data science, NOT hardware/embedded-only.
-
-Score rubric (0-100, weighted sum):
-- Required-skill overlap: 50%
-- Domain/role fit: 25%
-- Experience-level appropriateness: 15%
-- Nice-to-have skill overlap: 10%
-
-Rules:
-- Same JD -> same score on repeat runs. Be deterministic.
-- Rationale: 1-2 lines. Name top 2-3 matching skills and the biggest single gap.
-- If the JD is a data-science/ML-heavy or hardware-only role, score below 40 regardless of surface keyword hits.
-- title_guess / company_guess: extract from the JD text. Empty string if not clearly stated.
-
-Return ONLY JSON with fields: score (integer 0-100), rationale (string), title_guess (string), company_guess (string).`;
+export interface ScoreListingResult {
+  listing: Tables<"listings">;
+  /** True when this apply_url was already tracked, so nothing was re-scored. */
+  alreadyTracked: boolean;
+}
 
 export const scoreListing = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => ScoreInput.parse(data))
-  .handler(async ({ data, context }) => {
-    const key = process.env.LOVABLE_API_KEY;
-    if (!key) throw new Error("Missing LOVABLE_API_KEY");
+  .handler(async ({ data, context }): Promise<ScoreListingResult> => {
+    const applyUrl = data.apply_url?.trim() || null;
 
-    const gateway = createLovableAiGateway(key);
-    const model = gateway("google/gemini-2.5-flash");
+    // Dedupe BEFORE the LLM call. Re-submitting a listing that is already
+    // tracked must not spend tokens, and must not surface a raw Postgres
+    // uniqueness error to the user.
+    if (applyUrl) {
+      const { data: existing, error: lookupError } = await context.supabase
+        .from("listings")
+        .select("*")
+        .eq("user_id", context.userId)
+        .eq("apply_url", applyUrl)
+        .maybeSingle();
 
-    const userMsg = [
-      data.title ? `Title (given): ${data.title}` : "",
-      data.company ? `Company (given): ${data.company}` : "",
-      "",
-      "Job description:",
-      data.jd_text,
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    let score = 0;
-    let rationale = "Unable to score";
-    let titleGuess = data.title ?? "";
-    let companyGuess = data.company ?? "";
-
-    try {
-      const { output } = await generateText({
-        model,
-        output: Output.object({ schema: ScoreOutput }),
-        messages: [
-          { role: "system", content: SCORING_PROMPT },
-          { role: "user", content: userMsg },
-        ],
-        temperature: 0,
-      });
-      score = Math.max(0, Math.min(100, Math.round(output.score)));
-      rationale = output.rationale.trim().slice(0, 500);
-      titleGuess = (data.title || output.title_guess || "Untitled listing").trim().slice(0, 300);
-      companyGuess = (data.company || output.company_guess || "").trim().slice(0, 300);
-    } catch (err) {
-      if (!NoObjectGeneratedError.isInstance(err)) throw err;
-      rationale = "Scoring failed to parse. Try again.";
+      if (lookupError) throw new Error(lookupError.message);
+      if (existing) return { listing: existing, alreadyTracked: true };
     }
 
-    const { data: inserted, error } = await context.supabase
+    // One scoring implementation, shared with Gmail ingestion.
+    const { scoreJobDescription } = await import("./scoring-core.server");
+    const scored = await scoreJobDescription({
+      title: data.title,
+      company: data.company,
+      jdText: data.jd_text,
+    });
+
+    const { data: rows, error } = await context.supabase
       .from("listings")
-      .insert({
-        user_id: context.userId,
-        source_platform: "manual",
-        title: titleGuess || "Untitled listing",
-        company: companyGuess || null,
-        apply_url: data.apply_url || null,
-        jd_text: data.jd_text,
-        match_score: score,
-        match_rationale: rationale,
-        status: "New",
-      })
-      .select()
-      .single();
+      .upsert(
+        {
+          user_id: context.userId,
+          source_platform: "manual",
+          title: scored.titleGuess || "Untitled listing",
+          company: scored.companyGuess || null,
+          apply_url: applyUrl,
+          jd_text: data.jd_text,
+          match_score: scored.score,
+          match_rationale: scored.rationale,
+          score_prompt_version: scored.promptVersion,
+          status: "New",
+        },
+        { onConflict: "user_id,apply_url", ignoreDuplicates: true },
+      )
+      .select();
 
     if (error) throw new Error(error.message);
-    return inserted;
+
+    if (rows && rows.length > 0) return { listing: rows[0], alreadyTracked: false };
+
+    // ignoreDuplicates swallowed the write: another request inserted the same
+    // apply_url between the lookup above and this upsert. Return the winner.
+    // Unreachable when applyUrl is null, since a NULL apply_url never conflicts.
+    if (!applyUrl) throw new Error("Listing could not be saved.");
+
+    const { data: existing, error: raceError } = await context.supabase
+      .from("listings")
+      .select("*")
+      .eq("user_id", context.userId)
+      .eq("apply_url", applyUrl)
+      .maybeSingle();
+
+    if (raceError) throw new Error(raceError.message);
+    if (!existing) throw new Error("Listing could not be saved.");
+
+    return { listing: existing, alreadyTracked: true };
   });
+
 
 const IdInput = z.object({
   id: z.string().uuid(),

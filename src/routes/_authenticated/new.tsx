@@ -32,8 +32,12 @@ function NewListing() {
           jd_text: jd.trim(),
         },
       }),
-    onSuccess: (row) => {
-      toast.success(`Scored ${row.match_score}% — ${row.title}`);
+    onSuccess: ({ listing, alreadyTracked }) => {
+      if (alreadyTracked) {
+        toast.info(`Already tracked — ${listing.title} (${listing.match_score}%)`);
+      } else {
+        toast.success(`Scored ${listing.match_score}% — ${listing.title}`);
+      }
       navigate({ to: "/dashboard" });
     },
     onError: (err: Error) => {

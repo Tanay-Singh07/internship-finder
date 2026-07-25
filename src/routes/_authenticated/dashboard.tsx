@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { isScoreStale } from "@/lib/score-version";
 
 type Status = "New" | "Reviewed" | "Applied" | "Skipped";
 type SortKey = "score" | "received";
@@ -27,13 +28,14 @@ type Row = {
   received_at: string;
   match_score: number | null;
   match_rationale: string | null;
+  score_prompt_version: string | null;
   status: Status;
 };
 
 async function fetchListings(): Promise<Row[]> {
   const { data, error } = await supabase
     .from("listings")
-    .select("id,title,company,source_platform,apply_url,received_at,match_score,match_rationale,status")
+    .select("id,title,company,source_platform,apply_url,received_at,match_score,match_rationale,score_prompt_version,status")
     .order("received_at", { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []) as Row[];
@@ -237,6 +239,21 @@ function ListingRow({
             <Badge variant="outline" className="font-mono text-xs font-normal">
               {row.source_platform}
             </Badge>
+            {isScoreStale(row.score_prompt_version) && (
+              <>
+                <span>·</span>
+                <span
+                  className="cursor-help text-amber-600/80 dark:text-amber-500/80"
+                  title={
+                    row.score_prompt_version
+                      ? `Scored under rubric ${row.score_prompt_version}, which is no longer current. Re-score to compare like for like.`
+                      : "Scored before rubric versioning existed. Re-score to compare like for like."
+                  }
+                >
+                  stale rubric
+                </span>
+              </>
+            )}
             <span>·</span>
             <span>{new Date(row.received_at).toLocaleDateString()}</span>
             {row.apply_url && (

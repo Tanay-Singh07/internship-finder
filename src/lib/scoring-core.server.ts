@@ -10,15 +10,10 @@ import { generateText, NoObjectGeneratedError, Output } from "ai";
 import { z } from "zod";
 import { createLovableAiGateway } from "./ai-gateway.server";
 
-/**
- * Bump on ANY change to SCORING_PROMPT or the model.
- *
- * Scores are stored, not recomputed, so without this a prompt change leaves old
- * rows scored under an old rubric while the dashboard sorts them alongside new
- * ones. Rows carrying a stale version are flagged in the UI; nothing is
- * silently rescored.
- */
-export const SCORE_PROMPT_VERSION = "2026-07-25.1";
+// Bump SCORE_PROMPT_VERSION (in score-version.ts) on ANY change to
+// SCORING_PROMPT or SCORING_MODEL below.
+export { SCORE_PROMPT_VERSION } from "./score-version";
+import { SCORE_PROMPT_VERSION } from "./score-version";
 
 const SCORING_MODEL = "google/gemini-2.5-flash";
 
