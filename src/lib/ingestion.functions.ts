@@ -15,6 +15,7 @@ export interface ManualPollResult {
   listingsParsed: number;
   listingsInserted: number;
   listingsAlreadyTracked: number;
+  listingsMarkedApplied: number;
   errors: string[];
 }
 
@@ -31,6 +32,7 @@ export const runIngestionNow = createServerFn({ method: "POST" })
       listingsParsed: summary.listingsParsed,
       listingsInserted: summary.listingsInserted,
       listingsAlreadyTracked: summary.listingsAlreadyTracked,
+      listingsMarkedApplied: summary.listingsMarkedApplied,
       errors: summary.errors,
     };
   });

@@ -9,13 +9,50 @@ import { collectNewListings, commitWatermarks, type PollResult } from "./poll.se
 export interface IngestionRunSummary extends PollResult {
   listingsInserted: number;
   listingsAlreadyTracked: number;
+  listingsMarkedApplied: number;
+}
+
+/**
+ * Status sync is best-effort and must never fail the ingestion run: marking a
+ * row Applied is a convenience, ingesting new listings is the job.
+ */
+async function syncStatusesQuietly(userId: string, errors: string[]): Promise<number> {
+  try {
+    const { getValidAccessToken } = await import("@/lib/gmail/credentials.server");
+    const accessToken = await getValidAccessToken(userId);
+    if (!accessToken) return 0;
+
+    const { syncApplicationStatuses } = await import("./status.server");
+    const status = await syncApplicationStatuses(userId, accessToken);
+    return status.listingsMarkedApplied;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error("[ingestion] status sync failed", error);
+    errors.push(`status sync: ${reason}`);
+    return 0;
+  }
 }
 
 export async function runIngestionForUser(userId: string): Promise<IngestionRunSummary> {
   const outcome = await collectNewListings(userId);
 
-  if (!outcome.result.connected || outcome.batches.length === 0) {
-    return { ...outcome.result, listingsInserted: 0, listingsAlreadyTracked: 0 };
+  if (!outcome.result.connected) {
+    return {
+      ...outcome.result,
+      listingsInserted: 0,
+      listingsAlreadyTracked: 0,
+      listingsMarkedApplied: 0,
+    };
+  }
+
+  if (outcome.batches.length === 0) {
+    const markedApplied = await syncStatusesQuietly(userId, outcome.result.errors);
+    return {
+      ...outcome.result,
+      listingsInserted: 0,
+      listingsAlreadyTracked: 0,
+      listingsMarkedApplied: markedApplied,
+    };
   }
 
   const ingestedByPlatform = new Map<string, number>();
@@ -34,7 +71,11 @@ export async function runIngestionForUser(userId: string): Promise<IngestionRunS
 
   await commitWatermarks(userId, outcome, ingestedByPlatform);
 
-  return { ...outcome.result, listingsInserted, listingsAlreadyTracked };
+  // Runs after ingestion so a listing inserted this cycle can still be matched
+  // by a confirmation email that arrived in the same window.
+  const listingsMarkedApplied = await syncStatusesQuietly(userId, outcome.result.errors);
+
+  return { ...outcome.result, listingsInserted, listingsAlreadyTracked, listingsMarkedApplied };
 }
 
 /**

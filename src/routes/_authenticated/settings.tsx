@@ -101,7 +101,10 @@ function SettingsPage() {
       }
       toast.success(
         `Scanned ${result.messagesSeen} email(s): ${result.listingsInserted} new, ` +
-          `${result.listingsAlreadyTracked} already tracked.`,
+          `${result.listingsAlreadyTracked} already tracked.` +
+          (result.listingsMarkedApplied > 0
+            ? ` ${result.listingsMarkedApplied} marked Applied.`
+            : ""),
       );
       if (result.errors.length > 0) {
         toast.warning(`${result.errors.length} listing(s) could not be processed.`);
