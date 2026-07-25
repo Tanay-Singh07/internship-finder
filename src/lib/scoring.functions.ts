@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { canonicalizeApplyUrl } from "@/lib/ingestion/canonical-url";
 import type { Tables } from "@/integrations/supabase/types";
 
 const ScoreInput = z.object({
@@ -20,7 +21,15 @@ export const scoreListing = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => ScoreInput.parse(data))
   .handler(async ({ data, context }): Promise<ScoreListingResult> => {
-    const applyUrl = data.apply_url?.trim() || null;
+    // Canonicalize with the SAME function the digest parser uses. Trimming
+    // alone would let a hand-pasted URL carrying tracking params sit alongside
+    // the digest-ingested row for the identical listing — dedupe would hold
+    // within each path and break exactly between them.
+    const rawApplyUrl = data.apply_url?.trim() || null;
+    const applyUrl = rawApplyUrl ? canonicalizeApplyUrl(rawApplyUrl) : null;
+    if (rawApplyUrl && !applyUrl) {
+      throw new Error("Apply URL must be an http(s) URL.");
+    }
 
     // Dedupe BEFORE the LLM call. Re-submitting a listing that is already
     // tracked must not spend tokens, and must not surface a raw Postgres
@@ -86,6 +95,64 @@ export const scoreListing = createServerFn({ method: "POST" })
     return { listing: existing, alreadyTracked: true };
   });
 
+const AddJdInput = z.object({
+  id: z.string().uuid(),
+  jd_text: z.string().min(20).max(30000),
+});
+
+/**
+ * Promotes a triaged listing to a scored one.
+ *
+ * Gmail ingestion can only produce a triage label, because a digest email has
+ * no job description in it. This is how a row crosses over: the user pastes the
+ * JD they found by opening the listing, and the row gets a real match_score
+ * from the same rubric the paste-in flow uses.
+ *
+ * triage_label is deliberately NOT cleared. Keeping both makes it possible to
+ * see later whether title-only triage agreed with the JD-backed score, which is
+ * the only feedback the triage prompt will ever get.
+ */
+export const addJdToListing = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) => AddJdInput.parse(data))
+  .handler(async ({ data, context }): Promise<{ listing: Tables<"listings"> }> => {
+    const { data: existing, error: lookupError } = await context.supabase
+      .from("listings")
+      .select("*")
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+
+    if (lookupError) throw new Error(lookupError.message);
+    if (!existing) throw new Error("Listing not found.");
+
+    const { scoreJobDescription } = await import("./scoring-core.server");
+    const scored = await scoreJobDescription({
+      title: existing.title,
+      company: existing.company ?? undefined,
+      jdText: data.jd_text,
+    });
+
+    // title and company are NOT written back. The stored values were parsed
+    // from the digest's own markup (or typed by the user); the model's guesses
+    // are inference over prose and must never overwrite them. Passing them in
+    // above is what keeps the rationale talking about the right role.
+    const { data: updated, error } = await context.supabase
+      .from("listings")
+      .update({
+        jd_text: data.jd_text,
+        match_score: scored.score,
+        match_rationale: scored.rationale,
+        score_prompt_version: scored.promptVersion,
+      })
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+    return { listing: updated };
+  });
 
 const IdInput = z.object({
   id: z.string().uuid(),

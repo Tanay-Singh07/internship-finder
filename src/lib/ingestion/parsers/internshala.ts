@@ -1,3 +1,4 @@
+import { canonicalizeDigestHref } from "../canonical-url";
 import type { ParsedListing } from "../sources";
 
 // Parser for Internshala's student digest emails (student@internshala.com).
@@ -54,53 +55,6 @@ function cleanText(fragment: string): string {
 }
 
 /**
- * Resolves a digest href to a stable, per-recipient-token-free listing URL.
- *
- * Returns null for anything that is not a listing (course promos, unsubscribe,
- * social icons, "view more jobs"), which is how non-listing anchors get skipped.
- */
-export function canonicalizeApplyUrl(rawHref: string): string | null {
-  let target = rawHref;
-
-  // Unwrap the click tracker: .../CL0/<percent-encoded target>/1/<ids>/<hash>
-  if (target.includes("et.internshala.com/CL0/")) {
-    const match = target.match(/\/CL0\/(.+?)\/1\//);
-    if (!match) return null;
-    try {
-      target = decodeURIComponent(match[1]);
-    } catch {
-      return null;
-    }
-  }
-
-  let url: URL;
-  try {
-    url = new URL(target);
-  } catch {
-    return null;
-  }
-
-  // trainings.internshala.com is course marketing, never a listing.
-  if (url.hostname !== "internshala.com" && url.hostname !== "www.internshala.com") return null;
-
-  // Keep exactly the three identifying segments and drop everything after them:
-  // the query string (internship digests) and the /<subscriberId>/<token> pair
-  // (jobs digests) are both per-recipient and would defeat the apply_url
-  // uniqueness index.
-  const segments = url.pathname.split("/").filter(Boolean);
-  const [first, second, slug] = segments;
-  if (!slug) return null;
-
-  if (first === "internship" && second === "detail") {
-    return `https://internshala.com/internship/detail/${slug}`;
-  }
-  if (first === "appcast" && second === "job") {
-    return `https://internshala.com/appcast/job/${slug}`;
-  }
-  return null;
-}
-
-/**
  * Parses every listing out of one Internshala digest email.
  *
  * A block that cannot be read is skipped with a logged reason; it never aborts
@@ -120,7 +74,7 @@ export function parseInternshalaDigest(
   for (const match of html.matchAll(ANCHOR_RE)) {
     const [, href, inner] = match;
 
-    const applyUrl = canonicalizeApplyUrl(href);
+    const applyUrl = canonicalizeDigestHref(href);
     if (!applyUrl) continue; // not a listing anchor — expected, not an error
 
     if (seen.has(applyUrl)) continue;

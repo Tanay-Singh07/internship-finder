@@ -2,7 +2,8 @@ import { parseInternshalaDigest } from "./parsers/internshala";
 
 /**
  * A single listing extracted from one alert email.
- * `applyUrl` must already be canonical — see canonicalizeApplyUrl.
+ * `applyUrl` must already be canonical — see canonicalizeDigestHref in
+ * ./canonical-url, which is the same normaliser the paste-in path uses.
  */
 export interface ParsedListing {
   title: string;

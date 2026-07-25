@@ -32,17 +32,29 @@ describe("parseInternshalaDigest — jobs digest", () => {
     // The raw href is an et.internshala.com redirect whose decoded target still
     // carries /<subscriberId>/<digestToken>. Both must be gone or the same
     // listing re-inserts on every digest.
+    //
+    // The two literals below are the REDACTED stand-ins the fixture now carries
+    // (see ../__fixtures__/README.md) — they must match the fixture, or these
+    // assertions pass vacuously and prove nothing.
     expect(first.applyUrl).toBe(
       "https://internshala.com/appcast/job/remote-geographic-information-system-developer-job-at-people-tech-group-inc1784334630",
     );
     expect(first.applyUrl).not.toContain("et.internshala.com");
-    expect(first.applyUrl).not.toContain("35595215");
-    expect(first.applyUrl).not.toContain("b9a53nhrnq_");
+    expect(first.applyUrl).not.toContain("99999999");
+    expect(first.applyUrl).not.toContain("redacted00_");
   });
 
   it("stamps every listing with the email's received timestamp", () => {
     const listings = parseInternshalaDigest(html, "", RECEIVED_AT);
     expect(listings.every((l) => l.receivedAt === RECEIVED_AT)).toBe(true);
+  });
+
+  it("is fed a fixture that actually contains the per-recipient token", () => {
+    // Without this, the not.toContain assertions above would still pass on a
+    // fixture that had the token removed entirely rather than replaced — the
+    // parser would be proven to strip nothing at all.
+    expect(html).toContain("99999999");
+    expect(html).toContain("redacted00_");
   });
 });
 

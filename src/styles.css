@@ -63,6 +63,9 @@
   --color-score-strong-foreground: var(--score-strong-foreground);
   --color-score-weak: var(--score-weak);
   --color-score-weak-foreground: var(--score-weak-foreground);
+  --color-triage-likely: var(--triage-likely);
+  --color-triage-unlikely: var(--triage-unlikely);
+  --color-triage-unknown: var(--triage-unknown);
   --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", Menlo, monospace;
 }
 
@@ -94,6 +97,14 @@
   --score-strong-foreground: oklch(0.18 0.02 78);
   --score-weak: oklch(0.42 0.02 90);         /* <65: muted */
   --score-weak-foreground: oklch(0.82 0.012 90);
+
+  /* Triage tokens — a triage label is NOT a score, and must never be mistaken
+     for one at a glance. Held in a cool hue family, deliberately away from the
+     amber score signal, and used only as outline + text on a transparent tile
+     so a triage chip never reads as a filled score badge. */
+  --triage-likely: oklch(0.72 0.11 205);     /* cool cyan */
+  --triage-unlikely: oklch(0.58 0.07 25);    /* desaturated brick */
+  --triage-unknown: oklch(0.60 0.012 90);    /* neutral */
 
   --chart-1: oklch(0.82 0.16 78);
   --chart-2: oklch(0.68 0.14 200);

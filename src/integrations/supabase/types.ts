@@ -29,6 +29,9 @@ export type Database = {
           status: Database["public"]["Enums"]["listing_status"]
           stipend_text: string | null
           title: string
+          triage_label: Database["public"]["Enums"]["triage_label"] | null
+          triage_prompt_version: string | null
+          triage_rationale: string | null
           updated_at: string
           user_id: string
         }
@@ -46,6 +49,9 @@ export type Database = {
           status?: Database["public"]["Enums"]["listing_status"]
           stipend_text?: string | null
           title: string
+          triage_label?: Database["public"]["Enums"]["triage_label"] | null
+          triage_prompt_version?: string | null
+          triage_rationale?: string | null
           updated_at?: string
           user_id: string
         }
@@ -63,6 +69,9 @@ export type Database = {
           status?: Database["public"]["Enums"]["listing_status"]
           stipend_text?: string | null
           title?: string
+          triage_label?: Database["public"]["Enums"]["triage_label"] | null
+          triage_prompt_version?: string | null
+          triage_rationale?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -149,6 +158,7 @@ export type Database = {
     }
     Enums: {
       listing_status: "New" | "Reviewed" | "Applied" | "Skipped"
+      triage_label: "Likely" | "Unlikely" | "Unknown"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -277,6 +287,7 @@ export const Constants = {
   public: {
     Enums: {
       listing_status: ["New", "Reviewed", "Applied", "Skipped"],
+      triage_label: ["Likely", "Unlikely", "Unknown"],
     },
   },
 } as const

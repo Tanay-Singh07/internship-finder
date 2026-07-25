@@ -1,36 +1,34 @@
-// Persists parsed listings: dedupe first, score second, insert third.
+// Persists parsed listings: dedupe first, triage second, insert third.
 //
 // SERVER ONLY.
 //
 // Order matters. The duplicate check runs BEFORE the LLM call so a re-sent
 // digest costs zero tokens — at ~2 digests/day with 10-15 listings each and
-// heavy overlap between consecutive digests, scoring blindly would waste the
-// large majority of calls.
+// heavy overlap between consecutive digests, calling the model blindly would
+// waste the large majority of calls.
+//
+// This path produces a TRIAGE LABEL and never a match_score.
+//
+// It used to synthesise a fake JD ("<title> at <company>. Stipend: ...") and
+// feed it to the scorer. That string contains zero skills, while 60% of the
+// scoring rubric is skill overlap — so the model was inferring a skill list
+// from a job title and the result was returned as a percentage. Both paths then
+// stamped the same score_prompt_version, so nothing downstream could tell a
+// title-derived 72 from a JD-derived 72 and the dashboard sorted them as peers.
+//
+// Digest emails carry only title, company and stipend, and enriching them is
+// not an option: Phase 2 makes zero network calls to job-platform domains. So
+// the honest output is a coarse label plus a NULL match_score, which the
+// dashboard surfaces as "awaiting JD".
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { SCORE_PROMPT_VERSION, scoreJobDescription } from "@/lib/scoring-core.server";
+import { triageListing } from "@/lib/triage-core.server";
 import type { ParsedBatch } from "./poll.server";
 
 export interface IngestOutcome {
   inserted: number;
   alreadyTracked: number;
   errors: string[];
-}
-
-/**
- * Digest emails carry only title, company and stipend — never the job
- * description body. Fetching the listing page to enrich this is deliberately
- * NOT done: Phase 2 makes zero network calls to job-platform domains. Scores are
- * therefore based on the role title and company alone, which is weaker than the
- * paste-in flow where a full JD is available.
- */
-function synthesiseJdText(listing: ParsedBatch["listings"][number], platform: string): string {
-  return [
-    `${listing.title} at ${listing.company}.`,
-    `Stipend/salary: ${listing.stipendText ?? "not stated"}.`,
-    `Source: ${platform} alert email digest (title and company only — no job description body was available).`,
-    `Listing URL: ${listing.applyUrl}`,
-  ].join(" ");
 }
 
 async function findExistingApplyUrls(userId: string, applyUrls: string[]): Promise<Set<string>> {
@@ -64,10 +62,11 @@ export async function ingestListings(userId: string, batch: ParsedBatch): Promis
     }
 
     try {
-      const scored = await scoreJobDescription({
+      const triaged = await triageListing({
         title: listing.title,
         company: listing.company,
-        jdText: synthesiseJdText(listing, batch.platform),
+        stipendText: listing.stipendText,
+        platform: batch.platform,
       });
 
       const { data, error } = await supabaseAdmin
@@ -76,15 +75,23 @@ export async function ingestListings(userId: string, batch: ParsedBatch): Promis
           {
             user_id: userId,
             source_platform: batch.platform,
-            title: scored.titleGuess || listing.title,
-            company: scored.companyGuess || listing.company,
+            // The PARSED values win, always. They came out of the digest's own
+            // markup. Nothing here may substitute a model's guess for them —
+            // an earlier revision wrote `scored.titleGuess || listing.title`,
+            // which let inference override a value we actually read.
+            title: listing.title,
+            company: listing.company,
             stipend_text: listing.stipendText,
             apply_url: applyUrl,
-            jd_text: synthesiseJdText(listing, batch.platform),
+            // jd_text stays NULL. There is no job description, and writing a
+            // synthetic one back would make "needs a JD" unqueryable — the
+            // dashboard's Add JD action keys off exactly this.
             received_at: listing.receivedAt,
-            match_score: scored.score,
-            match_rationale: scored.rationale,
-            score_prompt_version: SCORE_PROMPT_VERSION,
+            triage_label: triaged.label,
+            triage_rationale: triaged.rationale,
+            triage_prompt_version: triaged.promptVersion,
+            // match_score / match_rationale / score_prompt_version stay NULL:
+            // no JD, no number.
             status: "New",
           },
           { onConflict: "user_id,apply_url", ignoreDuplicates: true },
