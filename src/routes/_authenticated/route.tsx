@@ -40,6 +40,9 @@ function AuthedLayout() {
             <Button asChild variant="ghost" size="sm">
               <Link to="/new">+ Score a listing</Link>
             </Button>
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/settings">Settings</Link>
+            </Button>
             <span className="ml-2 hidden text-xs text-muted-foreground sm:inline">
               {user.email}
             </span>
